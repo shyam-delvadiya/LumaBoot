@@ -1,0 +1,11 @@
+[package]
+name = "lumaboot"
+version = "0.1.0"
+edition = "2021"
+description = "A graphical UEFI boot manager prototype with customizable themes"
+
+[dependencies]
+embedded-graphics = "0.8"
+
+[target.'cfg(target_os = "uefi")'.dependencies]
+uefi = { version = "0.35", features = ["alloc", "global_allocator", "panic_handler"] }
