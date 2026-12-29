@@ -14,7 +14,7 @@ impl Screen {
     pub(super) fn twilight(
         &mut self,
         t: Theme,
-        name: &str,
+        _name: &str,
         items: &[&str],
         sel: usize,
         status: &str,
@@ -50,11 +50,7 @@ impl Screen {
             }
         }
         // A dark top bar and launcher keep labels legible across custom palettes.
-        self.panel(x, 9, 560, 46, night);
-        self.label(x - 198, 20, "LumaBoot", ice);
-        self.label(x, 20, name, ice);
-        self.label(x + 188, 20, "UEFI", ice);
-        self.dot(x + 228, 14, 4, t.accent);
+        self.label(x, 36, "L U M A B O O T", ice);
         let mut digits = Self {
             size: Size::new(54, 24),
             pixels: vec![Color::BLACK; 54 * 24],
@@ -72,17 +68,32 @@ impl Screen {
                 );
             }
         }
-        let base = h - 119;
-        self.panel(x, base, 520, 72, night);
+        if items.is_empty() {
+            self.label(x, h - 114, "No boot options found", ice);
+            self.label(x, h - 52, "Esc  Return to firmware", ice);
+            return;
+        }
         for (i, title) in items.iter().enumerate() {
-            let (cx, base, bw, bh) = t.bounds(w, h, i);
-            if i == sel {
-                self.panel(cx, base, bw, bh, ice);
-                self.dot(cx - 72, base, 5, t.accent);
+            let (cx, cy, bw, bh) = t.bounds(w, h, items, i);
+            let active = i == sel;
+            self.panel(
+                cx,
+                cy,
+                bw,
+                bh,
+                if active { ice } else { mix(night, ice, 25) },
+            );
+            self.label(cx, cy + 6, title, if active { night } else { ice });
+            if active {
+                self.panel(cx, cy + 32, 28, 4, t.accent);
             }
-            self.label(cx, base + 6, title, if i == sel { night } else { ice });
         }
         self.label(x, h - 54, status, ice);
-        self.label(x, h - 21, "Arrows  Move    Enter  Select    Esc  Exit", ice);
+        let hint = if items.len() > 1 {
+            "Arrows  Move    Enter  Start    D  Details    Esc  Back"
+        } else {
+            "Enter  Start    D  Details    Esc  Back"
+        };
+        self.label(x, h - 21, hint, mix(night, ice, 194));
     }
 }

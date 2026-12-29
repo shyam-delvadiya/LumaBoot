@@ -10,7 +10,8 @@ use embedded_graphics::{
 
 mod twilight;
 pub const PRESETS: [(&str, &str); 1] = [("Vesper", include_str!("../themes/vesper.theme"))];
-pub const ITEMS: [&str; 3] = ["Windows", "Linux", "Exit"];
+#[cfg(not(target_os = "uefi"))]
+pub const ITEMS: [&str; 3] = ["Windows", "Ubuntu", "Fedora"];
 #[derive(Clone, Copy)]
 pub struct Theme {
     top: Color,
@@ -139,13 +140,17 @@ mod tests {
 }
 
 impl Theme {
-    fn bounds(self, w: i32, h: i32, i: usize) -> (i32, i32, u32, u32) {
-        (w / 2 + (i as i32 - 1) * 168, h - 119, 164, 56)
+    fn bounds(self, w: i32, h: i32, items: &[&str], i: usize) -> (i32, i32, u32, u32) {
+        let width = |title: &&str| (title.len() as i32 * 10 + 44).clamp(108, 168);
+        let total = items.iter().map(width).sum::<i32>() + 10 * (items.len() as i32 - 1);
+        let left = (w - total) / 2 + items[..i].iter().map(width).sum::<i32>() + 10 * i as i32;
+        let button = width(&items[i]);
+        (left + button / 2, h - 119, button as u32, 48)
     }
     #[cfg(any(test, target_os = "uefi"))]
-    pub fn hit(self, w: i32, h: i32, px: i32, py: i32) -> Option<usize> {
-        (0..ITEMS.len()).find(|&i| {
-            let (cx, cy, width, height) = self.bounds(w, h, i);
+    pub fn hit(self, w: i32, h: i32, items: &[&str], px: i32, py: i32) -> Option<usize> {
+        (0..items.len()).find(|&i| {
+            let (cx, cy, width, height) = self.bounds(w, h, items, i);
             Rectangle::with_center(Point::new(cx, cy), Size::new(width, height))
                 .contains(Point::new(px, py))
         })
@@ -155,10 +160,13 @@ impl Theme {
 fn hit_regions() {
     for (_, data) in PRESETS {
         let t = parse(data).unwrap();
-        for i in 0..3 {
-            let (x, y, _, _) = t.bounds(801, 601, i);
-            assert_eq!(t.hit(801, 601, x, y), Some(i));
+        for n in 0..=3 {
+            let items = &ITEMS[..n];
+            for i in 0..n {
+                let (x, y, _, _) = t.bounds(801, 601, items, i);
+                assert_eq!(t.hit(801, 601, items, x, y), Some(i));
+            }
+            assert_eq!(t.hit(801, 601, items, 0, 0), None);
         }
-        assert_eq!(t.hit(801, 601, 0, 0), None);
     }
 }

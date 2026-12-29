@@ -8,7 +8,7 @@ A Rust UEFI boot manager prototype for people who use more than one operating sy
 
 The scan opens files read-only and does not edit boot order. It checks Windows Boot Manager, systemd-boot, distribution shim or GRUB (preferring shim), EFI applications under `EFI/Linux` and architecture-specific fallback paths on other volumes. It filters by PE machine type and EFI application subsystem and skips copies marked with LumaBoot’s own section. These checks do not authenticate files. Verify the volume and path before launching, especially with removable media.
 
-The firmware menu pages through three entries at a time. Exit returns to firmware. When a child returns, LumaBoot rescans and shows the result. Detection is path-based and does not guarantee an installed OS. Firmware boot variables and custom paths are not yet scanned. Each directory scan considers up to 512 entries with simple ASCII names.
+The firmware menu pages through three entries at a time. Esc returns to firmware. Press D to inspect the selected volume and loader path. Boot menu opens systemd-boot, which may manage several systems. When a child returns, LumaBoot rescans and shows the result. Detection is path-based and does not guarantee an installed OS. Firmware boot variables and custom paths are not yet scanned. Each directory scan considers up to 512 entries with simple ASCII names.
 
 ## Vesper
 
@@ -37,7 +37,7 @@ cargo test --locked
 ./run.sh
 ```
 
-The default virtual disk contains only LumaBoot, so expect Exit alone. The host screenshot uses sample labels. The preview script regenerates the Vesper PNG in docs. The launcher builds an x64 EFI app and starts QEMU with a temporary virtual disk. Set OVMF to your firmware code file if it differs from /usr/share/OVMF/OVMF_CODE_4M.fd.
+The default virtual disk contains only LumaBoot, so expect an empty menu with an Esc shortcut. The host screenshot uses sample labels. The preview script regenerates the Vesper PNG in docs. The launcher builds an x64 EFI app and starts QEMU with a temporary virtual disk. Set OVMF to your firmware code file if it differs from /usr/share/OVMF/OVMF_CODE_4M.fd.
 
 ### Reproduce the Linux handoff
 
@@ -49,12 +49,12 @@ SYSTEMD_BOOT=/usr/lib/systemd/boot/efi/systemd-bootx64.efi \
 ./tests/linux-smoke.sh
 ```
 
-For a failure test, compile the fixture on a separate temporary disk. Press Enter and verify that the menu displays ABORTED and still accepts arrow keys.
+For a failure test, compile the fixture on a separate temporary disk. Press Enter and verify that the menu displays Startup cancelled and Esc returns to firmware.
 
 ```sh
 disk=$(mktemp -d)
 mkdir -p "$disk/EFI/Linux"
-rustc --target x86_64-unknown-uefi tests/fixtures/abort.rs -o "$disk/EFI/Linux/Abort.efi"
+rustc --target x86_64-unknown-uefi tests/fixtures/abort.rs -o "$disk/EFI/Linux/Test.efi"
 ./run.sh -drive "format=raw,file=fat:ro:$disk,snapshot=on,if=ide"
 ```
 

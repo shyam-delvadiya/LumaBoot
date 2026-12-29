@@ -28,6 +28,7 @@ static MARKER: [u8; 8] = *b"LumaBoot";
 
 pub struct Entry {
     pub label: String,
+    pub volume_number: usize,
     pub detail: String,
     volume: Handle,
     path: CString16,
@@ -139,7 +140,7 @@ pub fn discover() -> Vec<Entry> {
                 "lumaboot" | "microsoft" => continue,
                 "boot" => {
                     if own.is_some() && own != Some(volume) {
-                        candidates.push(("Fallback".into(), format!(r"{dir}\boot{ARCH}.efi")))
+                        candidates.push(("EFI boot".into(), format!(r"{dir}\boot{ARCH}.efi")))
                     }
                 }
                 "linux" => {
@@ -150,10 +151,9 @@ pub fn discover() -> Vec<Entry> {
                         }
                     }
                 }
-                "systemd" => candidates.push((
-                    "systemd-boot".into(),
-                    format!(r"{dir}\systemd-boot{ARCH}.efi"),
-                )),
+                "systemd" => {
+                    candidates.push(("Boot menu".into(), format!(r"{dir}\systemd-boot{ARCH}.efi")))
+                }
                 _ => {
                     for prefix in ["shim", "grub"] {
                         let path = format!(r"{dir}\{prefix}{ARCH}.efi");
@@ -175,7 +175,12 @@ pub fn discover() -> Vec<Entry> {
                 continue;
             }
             entries.push(Entry {
-                label: label.chars().take(12).collect(),
+                volume_number: idx + 1,
+                label: if label.len() > 12 {
+                    format!("{:.9}...", label)
+                } else {
+                    label
+                },
                 detail: format!("Vol {}  {}", idx + 1, path),
                 volume,
                 path: p,

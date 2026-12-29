@@ -7,7 +7,7 @@ use ui::*;
 #[cfg(target_os = "uefi")]
 mod loader;
 #[cfg(not(target_os = "uefi"))]
-const PROMPT: &str = "Preview  /  Example entries";
+const PROMPT: &str = "Example entries";
 #[cfg(not(target_os = "uefi"))]
 fn main() {
     use std::io::Write;
@@ -86,10 +86,10 @@ mod firmware {
         let mut message = alloc::string::String::new();
         loop {
             let entries = loader::discover();
-            let count = entries.len() + 1;
-            sel = sel.min(count - 1);
-            let mut labels: alloc::vec::Vec<_> = entries.iter().map(|e| e.label.as_str()).collect();
-            labels.push("Exit");
+            let count = entries.len();
+            let mut details = false;
+            sel = sel.min(count.saturating_sub(1));
+            let labels: alloc::vec::Vec<_> = entries.iter().map(|e| e.label.as_str()).collect();
 
             let handle = boot::get_handle_for_protocol::<GraphicsOutput>()?;
             let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle)?;
@@ -112,6 +112,8 @@ mod firmware {
             };
             let mut visible = false;
             loop {
+                let page = sel / 3 * 3;
+                let items = &labels[page..count.min(page + 3)];
                 let (name, t) = if let Some(&(name, data)) = PRESETS.get(theme) {
                     (name, parse(data).unwrap())
                 } else {
@@ -121,23 +123,30 @@ mod firmware {
                     let time = uefi::runtime::get_time()
                         .ok()
                         .map(|v| alloc::format!("{:02}:{:02}", v.hour(), v.minute()));
-                    let page = sel / 3 * 3;
-                    let detail = if !message.is_empty() {
-                        message.as_str()
+                    let status = if !message.is_empty() {
+                        message.clone()
                     } else if let Some(e) = entries.get(sel) {
-                        e.detail.as_str()
-                    } else if entries.is_empty() {
-                        "No compatible loaders found"
+                        if details {
+                            alloc::format!("{:.60}", e.detail)
+                        } else if count > 1 {
+                            alloc::format!(
+                                "{} of {}   /   Volume {}",
+                                sel + 1,
+                                count,
+                                e.volume_number
+                            )
+                        } else {
+                            alloc::format!("Volume {}", e.volume_number)
+                        }
                     } else {
-                        "Return to firmware"
+                        alloc::string::String::new()
                     };
-                    let status = alloc::format!("{}/{}  {:.46}", sel + 1, count, detail);
                     let screen = Screen::render(
                         w as u32,
                         h as u32,
                         t,
                         name,
-                        &labels[page..count.min(page + 3)],
+                        items,
                         sel - page,
                         &status,
                         time.as_deref().unwrap_or("--:--"),
@@ -212,9 +221,13 @@ mod firmware {
                     Input::Mouse(state) => {
                         let [dx, dy, _] = state.relative_movement;
                         visible = true;
-                        let Some((entry, click)) =
-                            cursor.update(t, (w as i32, h as i32), (dx, dy), state.button[0])
-                        else {
+                        let Some((entry, click)) = cursor.update(
+                            t,
+                            items,
+                            (w as i32, h as i32),
+                            (dx, dy),
+                            state.button[0],
+                        ) else {
                             continue;
                         };
                         let entry = sel / 3 * 3 + entry;
@@ -234,9 +247,11 @@ mod firmware {
                 message.clear();
                 match key {
                     Key::Special(ScanCode::ESCAPE) => return Ok(()),
+                    _ if count == 0 => continue,
                     Key::Special(ScanCode::LEFT | ScanCode::UP) => sel = (sel + count - 1) % count,
                     Key::Special(ScanCode::RIGHT | ScanCode::DOWN) => sel = (sel + 1) % count,
                     Key::Printable(c) => match char::from(c) {
+                        'd' | 'D' => details = !details,
                         't' | 'T' => {
                             theme = (theme + 1) % (PRESETS.len() + usize::from(custom.is_some()))
                         }
@@ -248,7 +263,12 @@ mod firmware {
                             drop(gop);
                             message = match entry.start() {
                                 Ok(()) => "Loader returned to LumaBoot".into(),
-                                Err(err) => alloc::format!("Launch failed: {:?}", err.status()),
+                                Err(err) if err.status() == Status::ABORTED => {
+                                    "Startup cancelled. Press Esc to go back.".into()
+                                }
+                                Err(err) => {
+                                    alloc::format!("Could not start loader ({:?})", err.status())
+                                }
                             };
                             break;
                         }
@@ -272,6 +292,7 @@ impl Cursor {
     fn update(
         &mut self,
         t: Theme,
+        items: &[&str],
         (w, h): (i32, i32),
         (dx, dy): (i32, i32),
         down: bool,
@@ -280,7 +301,8 @@ impl Cursor {
         self.y = self.y.saturating_add(dy).clamp(0, h - 1);
         let click = down && !self.down;
         self.down = down;
-        t.hit(w, h, self.x, self.y).map(|entry| (entry, click))
+        t.hit(w, h, items, self.x, self.y)
+            .map(|entry| (entry, click))
     }
 }
 #[test]
@@ -291,10 +313,10 @@ fn mouse_hover_click_drag_and_edges() {
         down: false,
     };
     let t = parse(PRESETS[0].1).unwrap();
-    let mut step = |dx, down| cursor.update(t, (800, 600), (dx, 0), down);
+    let mut step = |dx, down| cursor.update(t, &ITEMS, (800, 600), (dx, 0), down);
     assert_eq!(step(0, false), Some((1, false)));
-    assert_eq!(step(168, true), Some((2, true)));
-    assert_eq!(step(-168, true), Some((1, false)));
+    assert_eq!(step(120, true), Some((2, true)));
+    assert_eq!(step(-120, true), Some((1, false)));
     assert_eq!(step(i32::MAX, false), None);
     assert_eq!(cursor.x, 799);
 }
