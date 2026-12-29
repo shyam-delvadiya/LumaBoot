@@ -26,6 +26,7 @@ fn main() {
         name,
         selected,
         PROMPT,
+        "12:37",
     );
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     out.write_all(b"P6\n800 600\n255\n").unwrap();
@@ -91,7 +92,18 @@ mod firmware {
                 ("Custom", custom.unwrap())
             };
             {
-                let screen = Screen::render(w as u32, h as u32, t, name, sel, status);
+                let time = uefi::runtime::get_time()
+                    .ok()
+                    .map(|v| alloc::format!("{:02}:{:02}", v.hour(), v.minute()));
+                let screen = Screen::render(
+                    w as u32,
+                    h as u32,
+                    t,
+                    name,
+                    sel,
+                    status,
+                    time.as_deref().unwrap_or("--:--"),
+                );
                 let buffer: alloc::vec::Vec<_> = screen
                     .pixels
                     .iter()

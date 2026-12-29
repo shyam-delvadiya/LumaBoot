@@ -6,6 +6,11 @@ A graphical UEFI boot manager prototype written in Rust. Choose a layout, pick y
 
 ## Choose a style
 
+**Vesper** draws a twilight landscape inspired by [Ryoku’s Blue Hour desktop](https://github.com/Ryoku-dev/ryoku/blob/main/docs/media/showroom/blue-hour.webp). The clock reads firmware time on each redraw. The host preview uses a fixed example time. Try it with `THEME=themes/vesper.theme ./run.sh` or press **T** five times from Eclipse.
+
+![Vesper with a pink sun over blue ridges](docs/vesper.png)
+
+
 | Signal · dot matrix | Summit · mountain skyline |
 | --- | --- |
 | ![Monochrome cards with red markers](docs/signal.png) | ![Mountain skyline and horizontal launcher](docs/summit.png) |
@@ -27,11 +32,11 @@ cargo test --locked
 ./run.sh
 ```
 
-The preview script regenerates the five PNGs in docs. The launcher builds an x64 EFI app and starts QEMU with a temporary virtual disk. Set OVMF to your firmware code file if it differs from /usr/share/OVMF/OVMF_CODE_4M.fd.
+The preview script regenerates the six PNGs in docs. The launcher builds an x64 EFI app and starts QEMU with a temporary virtual disk. Set OVMF to your firmware code file if it differs from /usr/share/OVMF/OVMF_CODE_4M.fd.
 
 ## Create your own theme
 
-Choose one layout (cards, list, dock, matrix or ridge), followed by the top background, bottom background and highlight colors. Use six hexadecimal digits per color without a prefix. Pick dark backgrounds and a light highlight for readable labels.
+Choose one layout (cards, list, dock, matrix, ridge or twilight), followed by the top background, bottom background and highlight colors. Use six hexadecimal digits per color without a prefix. Pick dark backgrounds and a light highlight for readable labels.
 
 ```sh
 echo 'list 100920 46236a fff59c' > my.theme

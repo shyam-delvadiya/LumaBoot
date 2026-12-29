@@ -8,16 +8,19 @@ use embedded_graphics::{
     text::{Alignment, Text},
 };
 
-pub const PRESETS: [(&str, &str); 5] = [
+mod twilight;
+pub const PRESETS: [(&str, &str); 6] = [
     ("Eclipse", include_str!("../themes/eclipse.theme")),
     ("Tide", include_str!("../themes/tide.theme")),
     ("Signal", include_str!("../themes/signal.theme")),
     ("Summit", include_str!("../themes/summit.theme")),
     ("Ember", include_str!("../themes/ember.theme")),
+    ("Vesper", include_str!("../themes/vesper.theme")),
 ];
 pub const ITEMS: [&str; 3] = ["Windows", "Linux", "Firmware"];
 #[derive(Clone, Copy)]
 enum Layout {
+    Twilight,
     Matrix,
     Ridge,
     Cards,
@@ -39,6 +42,7 @@ pub fn parse(s: &str) -> Option<Theme> {
         "matrix" => Layout::Matrix,
         "ridge" => Layout::Ridge,
         "dock" => Layout::Dock,
+        "twilight" => Layout::Twilight,
         _ => return None,
     };
     let mut color = || {
@@ -116,13 +120,25 @@ impl Screen {
         .draw(self)
         .unwrap();
     }
-    pub fn render(w: u32, h: u32, t: Theme, name: &str, sel: usize, status: &str) -> Self {
+    pub fn render(
+        w: u32,
+        h: u32,
+        t: Theme,
+        name: &str,
+        sel: usize,
+        status: &str,
+        clock: &str,
+    ) -> Self {
         let mut s = Self {
             size: Size::new(w, h),
             pixels: vec![Color::BLACK; (w * h) as usize],
         };
         let (x, y) = (w as i32 / 2, h as i32 / 2);
         let a = t.accent;
+        if matches!(t.layout, Layout::Twilight) {
+            s.twilight(t, name, sel, status, clock);
+            return s;
+        }
         for (i, row) in s.pixels.chunks_mut(w as usize).enumerate() {
             let bg = mix(t.top, t.bottom, i as u32 * 256 / h);
             row.fill(bg);
@@ -195,6 +211,7 @@ impl Screen {
         for (i, title) in ITEMS.iter().enumerate() {
             let k = i as i32 - 1;
             let (cx, cy, width, height) = match t.layout {
+                Layout::Twilight => unreachable!(),
                 Layout::Matrix => (x + k * 166, y + 40, 148, 104),
                 Layout::Ridge => (x + k * 184, y + 57, 172, 64),
                 Layout::Cards => (x + k * 174, y + 22, 158, 144),
@@ -216,6 +233,7 @@ impl Screen {
             };
             s.panel(cx, cy, width, height, fill);
             let (ix, iy) = match t.layout {
+                Layout::Twilight => unreachable!(),
                 Layout::Ridge => (cx - 55, cy),
                 Layout::Matrix | Layout::Cards => (cx, cy - 16),
                 Layout::List => (cx - 150, cy),
@@ -243,6 +261,7 @@ impl Screen {
                 }
             }
             match t.layout {
+                Layout::Twilight => unreachable!(),
                 Layout::Matrix => {
                     s.label(cx, cy + 31, title, ink);
                     if active {
@@ -288,7 +307,7 @@ mod tests {
     fn presets() {
         for (name, data) in PRESETS {
             let t = parse(data).unwrap();
-            let draw = |i| Screen::render(640, 480, t, name, i, "").pixels;
+            let draw = |i| Screen::render(640, 480, t, name, i, "", "--:--").pixels;
             assert_ne!(draw(0), draw(1));
         }
     }
