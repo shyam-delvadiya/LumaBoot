@@ -67,14 +67,14 @@ impl Screen {
         let base = h - 119;
         self.panel(x, base, 520, 72, night);
         for (i, title) in ITEMS.iter().enumerate() {
-            let cx = x + (i as i32 - 1) * 168;
+            let (cx, base, bw, bh) = t.bounds(w, h, i);
             if i == sel {
-                self.panel(cx, base, 164, 56, ice);
+                self.panel(cx, base, bw, bh, ice);
                 self.dot(cx - 62, base, 5, t.accent);
             }
             self.label(cx, base + 6, title, if i == sel { night } else { ice });
         }
         self.label(x, h - 54, status, ice);
-        self.label(x, h - 21, "Arrows  Move     T  Theme     Esc  Exit", ice);
+        self.label(x, h - 21, "Arrows  Move     Esc  Exit", ice);
     }
 }

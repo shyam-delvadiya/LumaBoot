@@ -43,6 +43,7 @@ mod firmware {
         proto::{
             console::{
                 gop::{BltOp, BltPixel, BltRegion, GraphicsOutput},
+                pointer::Pointer,
                 text::{Key, ScanCode},
             },
             media::file::{File, FileAttribute, FileMode},
@@ -85,6 +86,20 @@ mod firmware {
         if !(640..=4096).contains(&w) || !(480..=2160).contains(&h) {
             return Err(Status::UNSUPPORTED.into());
         }
+        let devices = boot::find_handles::<Pointer>().unwrap_or_default();
+        let mut mouse = devices
+            .iter()
+            .rev()
+            .find_map(|h| boot::open_protocol_exclusive::<Pointer>(*h).ok());
+        if let Some(p) = mouse.as_mut() {
+            let _ = p.reset(false);
+        }
+        let mut cursor = Cursor {
+            x: w as i32 / 2,
+            y: h as i32 / 2,
+            down: false,
+        };
+        let mut visible = false;
         loop {
             let (name, t) = if let Some(&(name, data)) = PRESETS.get(theme) {
                 (name, parse(data).unwrap())
@@ -104,11 +119,26 @@ mod firmware {
                     status,
                     time.as_deref().unwrap_or("--:--"),
                 );
-                let buffer: alloc::vec::Vec<_> = screen
+                let mut buffer: alloc::vec::Vec<_> = screen
                     .pixels
                     .iter()
                     .map(|p| BltPixel::new(p.r(), p.g(), p.b()))
                     .collect();
+                if visible {
+                    for dy in 0..16 {
+                        for dx in 0..=dy / 2 {
+                            let (x, y) = (cursor.x as usize + dx, cursor.y as usize + dy);
+                            if x < w && y < h {
+                                let c = if dx == 0 || dx == dy / 2 || dy == 15 {
+                                    0
+                                } else {
+                                    255
+                                };
+                                buffer[y * w + x] = BltPixel::new(c, c, c);
+                            }
+                        }
+                    }
+                }
                 gop.blt(BltOp::BufferToVideo {
                     buffer: &buffer,
                     src: BltRegion::Full,
@@ -116,16 +146,64 @@ mod firmware {
                     dims: (w, h),
                 })?;
             }
-            let key = uefi::system::with_stdin(|input| -> uefi::Result<Key> {
-                loop {
-                    let mut events = [input.wait_for_key_event().unwrap()];
-                    boot::wait_for_event(&mut events)
-                        .map_err(|e| uefi::Error::new(e.status(), ()))?;
-                    if let Some(k) = input.read_key()? {
-                        return Ok(k);
+            enum Input {
+                Key(Key),
+                Mouse(uefi::proto::console::pointer::PointerState),
+            }
+            let event = loop {
+                let key = uefi::system::with_stdin(|input| input.wait_for_key_event()).unwrap();
+                if let Some(pointer) = mouse.as_mut() {
+                    if let Some(move_event) = pointer.wait_for_input_event() {
+                        match boot::wait_for_event(&mut [key, move_event]) {
+                            Ok(0) => {}
+                            Ok(_) => {
+                                match pointer.read_state() {
+                                    Ok(Some(state)) => break Input::Mouse(state),
+                                    Ok(None) => {}
+                                    Err(_) => mouse = None,
+                                }
+                                continue;
+                            }
+                            Err(_) => {
+                                mouse = None;
+                                continue;
+                            }
+                        }
+                    } else {
+                        mouse = None;
+                        continue;
                     }
+                } else {
+                    boot::wait_for_event(&mut [key])
+                        .map_err(|e| uefi::Error::new(e.status(), ()))?;
                 }
-            })?;
+                if let Some(k) = uefi::system::with_stdin(|input| input.read_key())? {
+                    break Input::Key(k);
+                }
+            };
+            let key = match event {
+                Input::Key(k) => {
+                    visible = false;
+                    k
+                }
+                Input::Mouse(state) => {
+                    let [dx, dy, _] = state.relative_movement;
+                    visible = true;
+                    let Some((entry, click)) =
+                        cursor.update(t, (w as i32, h as i32), (dx, dy), state.button[0])
+                    else {
+                        continue;
+                    };
+                    if sel != entry {
+                        status = PROMPT;
+                        sel = entry;
+                    }
+                    if !click {
+                        continue;
+                    }
+                    Key::Printable(uefi::Char16::try_from('\r').unwrap())
+                }
+            };
             status = PROMPT;
             match key {
                 Key::Special(ScanCode::ESCAPE) => return Ok(()),
@@ -150,4 +228,42 @@ mod firmware {
             }
         }
     }
+}
+
+#[cfg(any(test, target_os = "uefi"))]
+struct Cursor {
+    x: i32,
+    y: i32,
+    down: bool,
+}
+#[cfg(any(test, target_os = "uefi"))]
+impl Cursor {
+    fn update(
+        &mut self,
+        t: Theme,
+        (w, h): (i32, i32),
+        (dx, dy): (i32, i32),
+        down: bool,
+    ) -> Option<(usize, bool)> {
+        self.x = self.x.saturating_add(dx).clamp(0, w - 1);
+        self.y = self.y.saturating_add(dy).clamp(0, h - 1);
+        let click = down && !self.down;
+        self.down = down;
+        t.hit(w, h, self.x, self.y).map(|entry| (entry, click))
+    }
+}
+#[test]
+fn mouse_hover_click_drag_and_edges() {
+    let mut cursor = Cursor {
+        x: 400,
+        y: 481,
+        down: false,
+    };
+    let t = parse(PRESETS[0].1).unwrap();
+    let mut step = |dx, down| cursor.update(t, (800, 600), (dx, 0), down);
+    assert_eq!(step(0, false), Some((1, false)));
+    assert_eq!(step(168, true), Some((2, true)));
+    assert_eq!(step(-168, true), Some((1, false)));
+    assert_eq!(step(i32::MAX, false), None);
+    assert_eq!(cursor.x, 799);
 }
