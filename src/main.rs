@@ -4,7 +4,10 @@ extern crate alloc;
 use embedded_graphics::prelude::RgbColor;
 mod ui;
 use ui::*;
-const PROMPT: &str = "Demo entries  /  Enter to inspect";
+#[cfg(target_os = "uefi")]
+mod loader;
+#[cfg(not(target_os = "uefi"))]
+const PROMPT: &str = "Preview  /  Example entries";
 #[cfg(not(target_os = "uefi"))]
 fn main() {
     use std::io::Write;
@@ -24,6 +27,7 @@ fn main() {
         600,
         parse(&data).expect("invalid theme"),
         name,
+        &ITEMS,
         selected,
         PROMPT,
         "12:37",
@@ -79,152 +83,179 @@ mod firmware {
         let custom = custom();
         let mut theme = if custom.is_some() { PRESETS.len() } else { 0 };
         let mut sel = 0;
-        let mut status = PROMPT;
-        let handle = boot::get_handle_for_protocol::<GraphicsOutput>()?;
-        let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle)?;
-        let (w, h) = gop.current_mode_info().resolution();
-        if !(640..=4096).contains(&w) || !(480..=2160).contains(&h) {
-            return Err(Status::UNSUPPORTED.into());
-        }
-        let devices = boot::find_handles::<Pointer>().unwrap_or_default();
-        let mut mouse = devices
-            .iter()
-            .rev()
-            .find_map(|h| boot::open_protocol_exclusive::<Pointer>(*h).ok());
-        if let Some(p) = mouse.as_mut() {
-            let _ = p.reset(false);
-        }
-        let mut cursor = Cursor {
-            x: w as i32 / 2,
-            y: h as i32 / 2,
-            down: false,
-        };
-        let mut visible = false;
+        let mut message = alloc::string::String::new();
         loop {
-            let (name, t) = if let Some(&(name, data)) = PRESETS.get(theme) {
-                (name, parse(data).unwrap())
-            } else {
-                ("Custom", custom.unwrap())
+            let entries = loader::discover();
+            let count = entries.len() + 1;
+            sel = sel.min(count - 1);
+            let mut labels: alloc::vec::Vec<_> = entries.iter().map(|e| e.label.as_str()).collect();
+            labels.push("Exit");
+
+            let handle = boot::get_handle_for_protocol::<GraphicsOutput>()?;
+            let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(handle)?;
+            let (w, h) = gop.current_mode_info().resolution();
+            if !(640..=4096).contains(&w) || !(480..=2160).contains(&h) {
+                return Err(Status::UNSUPPORTED.into());
+            }
+            let devices = boot::find_handles::<Pointer>().unwrap_or_default();
+            let mut mouse = devices
+                .iter()
+                .rev()
+                .find_map(|h| boot::open_protocol_exclusive::<Pointer>(*h).ok());
+            if let Some(p) = mouse.as_mut() {
+                let _ = p.reset(false);
+            }
+            let mut cursor = Cursor {
+                x: w as i32 / 2,
+                y: h as i32 / 2,
+                down: false,
             };
-            {
-                let time = uefi::runtime::get_time()
-                    .ok()
-                    .map(|v| alloc::format!("{:02}:{:02}", v.hour(), v.minute()));
-                let screen = Screen::render(
-                    w as u32,
-                    h as u32,
-                    t,
-                    name,
-                    sel,
-                    status,
-                    time.as_deref().unwrap_or("--:--"),
-                );
-                let mut buffer: alloc::vec::Vec<_> = screen
-                    .pixels
-                    .iter()
-                    .map(|p| BltPixel::new(p.r(), p.g(), p.b()))
-                    .collect();
-                if visible {
-                    for dy in 0..16 {
-                        for dx in 0..=dy / 2 {
-                            let (x, y) = (cursor.x as usize + dx, cursor.y as usize + dy);
-                            if x < w && y < h {
-                                let c = if dx == 0 || dx == dy / 2 || dy == 15 {
-                                    0
-                                } else {
-                                    255
-                                };
-                                buffer[y * w + x] = BltPixel::new(c, c, c);
+            let mut visible = false;
+            loop {
+                let (name, t) = if let Some(&(name, data)) = PRESETS.get(theme) {
+                    (name, parse(data).unwrap())
+                } else {
+                    ("Custom", custom.unwrap())
+                };
+                {
+                    let time = uefi::runtime::get_time()
+                        .ok()
+                        .map(|v| alloc::format!("{:02}:{:02}", v.hour(), v.minute()));
+                    let page = sel / 3 * 3;
+                    let detail = if !message.is_empty() {
+                        message.as_str()
+                    } else if let Some(e) = entries.get(sel) {
+                        e.detail.as_str()
+                    } else if entries.is_empty() {
+                        "No compatible loaders found"
+                    } else {
+                        "Return to firmware"
+                    };
+                    let status = alloc::format!("{}/{}  {:.46}", sel + 1, count, detail);
+                    let screen = Screen::render(
+                        w as u32,
+                        h as u32,
+                        t,
+                        name,
+                        &labels[page..count.min(page + 3)],
+                        sel - page,
+                        &status,
+                        time.as_deref().unwrap_or("--:--"),
+                    );
+                    let mut buffer: alloc::vec::Vec<_> = screen
+                        .pixels
+                        .iter()
+                        .map(|p| BltPixel::new(p.r(), p.g(), p.b()))
+                        .collect();
+                    if visible {
+                        for dy in 0..16 {
+                            for dx in 0..=dy / 2 {
+                                let (x, y) = (cursor.x as usize + dx, cursor.y as usize + dy);
+                                if x < w && y < h {
+                                    let c = if dx == 0 || dx == dy / 2 || dy == 15 {
+                                        0
+                                    } else {
+                                        255
+                                    };
+                                    buffer[y * w + x] = BltPixel::new(c, c, c);
+                                }
                             }
                         }
                     }
+                    gop.blt(BltOp::BufferToVideo {
+                        buffer: &buffer,
+                        src: BltRegion::Full,
+                        dest: (0, 0),
+                        dims: (w, h),
+                    })?;
                 }
-                gop.blt(BltOp::BufferToVideo {
-                    buffer: &buffer,
-                    src: BltRegion::Full,
-                    dest: (0, 0),
-                    dims: (w, h),
-                })?;
-            }
-            enum Input {
-                Key(Key),
-                Mouse(uefi::proto::console::pointer::PointerState),
-            }
-            let event = loop {
-                let key = uefi::system::with_stdin(|input| input.wait_for_key_event()).unwrap();
-                if let Some(pointer) = mouse.as_mut() {
-                    if let Some(move_event) = pointer.wait_for_input_event() {
-                        match boot::wait_for_event(&mut [key, move_event]) {
-                            Ok(0) => {}
-                            Ok(_) => {
-                                match pointer.read_state() {
-                                    Ok(Some(state)) => break Input::Mouse(state),
-                                    Ok(None) => {}
-                                    Err(_) => mouse = None,
+                enum Input {
+                    Key(Key),
+                    Mouse(uefi::proto::console::pointer::PointerState),
+                }
+                let event = loop {
+                    let key = uefi::system::with_stdin(|input| input.wait_for_key_event()).unwrap();
+                    if let Some(pointer) = mouse.as_mut() {
+                        if let Some(move_event) = pointer.wait_for_input_event() {
+                            match boot::wait_for_event(&mut [key, move_event]) {
+                                Ok(0) => {}
+                                Ok(_) => {
+                                    match pointer.read_state() {
+                                        Ok(Some(state)) => break Input::Mouse(state),
+                                        Ok(None) => {}
+                                        Err(_) => mouse = None,
+                                    }
+                                    continue;
                                 }
-                                continue;
+                                Err(_) => {
+                                    mouse = None;
+                                    continue;
+                                }
                             }
-                            Err(_) => {
-                                mouse = None;
-                                continue;
-                            }
+                        } else {
+                            mouse = None;
+                            continue;
                         }
                     } else {
-                        mouse = None;
-                        continue;
+                        boot::wait_for_event(&mut [key])
+                            .map_err(|e| uefi::Error::new(e.status(), ()))?;
                     }
-                } else {
-                    boot::wait_for_event(&mut [key])
-                        .map_err(|e| uefi::Error::new(e.status(), ()))?;
-                }
-                if let Some(k) = uefi::system::with_stdin(|input| input.read_key())? {
-                    break Input::Key(k);
-                }
-            };
-            let key = match event {
-                Input::Key(k) => {
-                    visible = false;
-                    k
-                }
-                Input::Mouse(state) => {
-                    let [dx, dy, _] = state.relative_movement;
-                    visible = true;
-                    let Some((entry, click)) =
-                        cursor.update(t, (w as i32, h as i32), (dx, dy), state.button[0])
-                    else {
-                        continue;
-                    };
-                    if sel != entry {
-                        status = PROMPT;
-                        sel = entry;
+                    if let Some(k) = uefi::system::with_stdin(|input| input.read_key())? {
+                        break Input::Key(k);
                     }
-                    if !click {
-                        continue;
+                };
+                let key = match event {
+                    Input::Key(k) => {
+                        visible = false;
+                        k
                     }
-                    Key::Printable(uefi::Char16::try_from('\r').unwrap())
-                }
-            };
-            status = PROMPT;
-            match key {
-                Key::Special(ScanCode::ESCAPE) => return Ok(()),
-                Key::Special(ScanCode::LEFT | ScanCode::UP) => {
-                    sel = (sel + ITEMS.len() - 1) % ITEMS.len()
-                }
-                Key::Special(ScanCode::RIGHT | ScanCode::DOWN) => sel = (sel + 1) % ITEMS.len(),
-                Key::Printable(c) => match char::from(c) {
-                    't' | 'T' => {
-                        theme = (theme + 1) % (PRESETS.len() + usize::from(custom.is_some()))
+                    Input::Mouse(state) => {
+                        let [dx, dy, _] = state.relative_movement;
+                        visible = true;
+                        let Some((entry, click)) =
+                            cursor.update(t, (w as i32, h as i32), (dx, dy), state.button[0])
+                        else {
+                            continue;
+                        };
+                        let entry = sel / 3 * 3 + entry;
+                        if entry >= count {
+                            continue;
+                        }
+                        if sel != entry {
+                            message.clear();
+                            sel = entry;
+                        }
+                        if !click {
+                            continue;
+                        }
+                        Key::Printable(uefi::Char16::try_from('\r').unwrap())
                     }
-                    '\r' => {
-                        status = [
-                            "Windows Boot Manager  /  Preview only",
-                            "Linux EFI loader  /  Preview only",
-                            "UEFI settings  /  Preview only",
-                        ][sel]
-                    }
+                };
+                message.clear();
+                match key {
+                    Key::Special(ScanCode::ESCAPE) => return Ok(()),
+                    Key::Special(ScanCode::LEFT | ScanCode::UP) => sel = (sel + count - 1) % count,
+                    Key::Special(ScanCode::RIGHT | ScanCode::DOWN) => sel = (sel + 1) % count,
+                    Key::Printable(c) => match char::from(c) {
+                        't' | 'T' => {
+                            theme = (theme + 1) % (PRESETS.len() + usize::from(custom.is_some()))
+                        }
+                        '\r' => {
+                            let Some(entry) = entries.get(sel) else {
+                                return Ok(());
+                            };
+                            drop(mouse);
+                            drop(gop);
+                            message = match entry.start() {
+                                Ok(()) => "Loader returned to LumaBoot".into(),
+                                Err(err) => alloc::format!("Launch failed: {:?}", err.status()),
+                            };
+                            break;
+                        }
+                        _ => continue,
+                    },
                     _ => continue,
-                },
-                _ => continue,
+                }
             }
         }
     }

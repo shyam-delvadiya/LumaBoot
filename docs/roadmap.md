@@ -1,6 +1,6 @@
 # LumaBoot requirements and release plan
 
-The goal is a free, community-driven UEFI boot manager with a simple graphical setup. Today the application demonstrates a menu. Each milestone below describes work still required before everyday use.
+The goal is a free, community-driven UEFI boot manager with a simple graphical setup. The x64 prototype has reached a Debian kernel and BusyBox userspace in QEMU. Each milestone below describes work still required before everyday use.
 
 ## Current coverage
 
@@ -14,6 +14,8 @@ The goal is a free, community-driven UEFI boot manager with a simple graphical s
 | Distribution | Source is public. Choose an open-source license and publish contribution and security reporting guidelines before distribution. |
 
 ## 1. Find and launch operating systems
+
+Implemented so far — read-only discovery of common EFI files, architecture filtering, firmware LoadImage and StartImage, and return to the menu after a failed child. Tested in QEMU with separate virtual disks, an aborting EFI fixture and a minimal Linux system. The remaining validation includes full Windows and Linux installations, Secure Boot and physical devices.
 
 - Enumerate firmware boot entries and readable EFI partitions across SSDs, HDDs, removable drives and USB storage. Scan read-only. Show disk identity for similar entries and handle removed devices.
 - Recognize Windows Boot Manager, Linux shim, GRUB, systemd-boot, unified kernel images and other compatible EFI applications. Exclude LumaBoot itself, incompatible architectures and duplicate paths. Do not assume a loader proves the OS is healthy.

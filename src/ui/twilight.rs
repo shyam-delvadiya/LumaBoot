@@ -11,7 +11,15 @@ fn noise(x: i32, scale: i32) -> i32 {
 }
 
 impl Screen {
-    pub(super) fn twilight(&mut self, t: Theme, name: &str, sel: usize, status: &str, clock: &str) {
+    pub(super) fn twilight(
+        &mut self,
+        t: Theme,
+        name: &str,
+        items: &[&str],
+        sel: usize,
+        status: &str,
+        clock: &str,
+    ) {
         let (w, h) = (self.size.width as i32, self.size.height as i32);
         let (x, y) = (w / 2, h / 2);
         let night = Color::new(8, 16, 34);
@@ -66,15 +74,15 @@ impl Screen {
         }
         let base = h - 119;
         self.panel(x, base, 520, 72, night);
-        for (i, title) in ITEMS.iter().enumerate() {
+        for (i, title) in items.iter().enumerate() {
             let (cx, base, bw, bh) = t.bounds(w, h, i);
             if i == sel {
                 self.panel(cx, base, bw, bh, ice);
-                self.dot(cx - 62, base, 5, t.accent);
+                self.dot(cx - 72, base, 5, t.accent);
             }
             self.label(cx, base + 6, title, if i == sel { night } else { ice });
         }
         self.label(x, h - 54, status, ice);
-        self.label(x, h - 21, "Arrows  Move     Esc  Exit", ice);
+        self.label(x, h - 21, "Arrows  Move    Enter  Select    Esc  Exit", ice);
     }
 }

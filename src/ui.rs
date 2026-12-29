@@ -10,7 +10,7 @@ use embedded_graphics::{
 
 mod twilight;
 pub const PRESETS: [(&str, &str); 1] = [("Vesper", include_str!("../themes/vesper.theme"))];
-pub const ITEMS: [&str; 3] = ["Windows", "Linux", "Firmware"];
+pub const ITEMS: [&str; 3] = ["Windows", "Linux", "Exit"];
 #[derive(Clone, Copy)]
 pub struct Theme {
     top: Color,
@@ -101,6 +101,7 @@ impl Screen {
         h: u32,
         t: Theme,
         name: &str,
+        items: &[&str],
         sel: usize,
         status: &str,
         clock: &str,
@@ -109,7 +110,7 @@ impl Screen {
             size: Size::new(w, h),
             pixels: vec![Color::BLACK; (w * h) as usize],
         };
-        s.twilight(t, name, sel, status, clock);
+        s.twilight(t, name, items, sel, status, clock);
         s
     }
 }
@@ -131,7 +132,7 @@ mod tests {
     fn presets() {
         for (name, data) in PRESETS {
             let t = parse(data).unwrap();
-            let draw = |i| Screen::render(640, 480, t, name, i, "", "--:--").pixels;
+            let draw = |i| Screen::render(640, 480, t, name, &ITEMS, i, "", "--:--").pixels;
             assert_ne!(draw(0), draw(1));
         }
     }
